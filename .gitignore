@@ -58,3 +58,12 @@ remediation-plan.sql
 voice-samples/
 .edge-secrets.local
 .supabase-recovery-probe.json
+
+# never commit env/secret dumps
+*.env
+temp.env
+*credentials*.png
+*.log
+run_logs*.txt
+playwright-report/
+test-results/

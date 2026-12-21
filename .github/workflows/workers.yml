@@ -95,11 +95,3 @@ jobs:
             "workers-health" \
             "/api/cron/workers/health" \
             "GET"
-
-      - name: Image branding audit (idempotent — safe to run every cycle)
-        continue-on-error: true
-        run: |
-          bash .github/scripts/invoke-cron-endpoint.sh \
-            "audit-branded-images" \
-            "/api/admin/audit-branded-images" \
-            "GET"

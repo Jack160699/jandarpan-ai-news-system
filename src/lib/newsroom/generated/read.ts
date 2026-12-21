@@ -29,9 +29,34 @@ import type { GeneratedArticleRow } from "@/lib/types/newsroom";
 const GENERATED_SELECT =
   "id,event_id,slug,headline,summary,article_body,hero_image_url,seo_title,seo_description,reading_time,language,tags,published_at,editorial_status,workflow_status,homepage_pin,pinned_at,editorial_metadata,geo_metadata,shorts_metadata,translations,created_at";
 
+/**
+ * Light translation projection for list/homepage reads. The `translations`
+ * jsonb column stores a full translated `article_body` per language, so
+ * selecting the whole column pulled every translated article body for every
+ * pool row (the main source of Supabase egress + the 4s pool timeouts).
+ * Lists only need headline/summary/SEO/reading time, so project those keys
+ * via PostgREST JSON paths and rebuild a slim `translations` object in
+ * `mapGeneratedRow`.
+ */
+const TRANSLATION_LIST_LANGS = ["hi", "en", "cg", "mr", "bn", "ta", "ur"] as const;
+const TRANSLATION_LIST_FIELDS = [
+  "headline",
+  "summary",
+  "seo_title",
+  "seo_description",
+  "reading_time",
+] as const;
+const TR_PREFIX = "tr__";
+const TRANSLATION_LIST_SELECT = TRANSLATION_LIST_LANGS.flatMap((lang) =>
+  TRANSLATION_LIST_FIELDS.map(
+    (field) => `${TR_PREFIX}${lang}__${field}:translations->${lang}->>${field}`
+  )
+).join(",");
+
 /** Homepage ranking uses headline/summary/metadata — omits heavy article_body payloads. */
 export const GENERATED_SELECT_HOMEPAGE =
-  "id,event_id,slug,headline,summary,hero_image_url,seo_title,seo_description,reading_time,language,tags,published_at,editorial_status,workflow_status,homepage_pin,pinned_at,editorial_metadata,geo_metadata,translations,created_at";
+  "id,event_id,slug,headline,summary,hero_image_url,seo_title,seo_description,reading_time,language,tags,published_at,editorial_status,workflow_status,homepage_pin,pinned_at,editorial_metadata,geo_metadata,created_at," +
+  TRANSLATION_LIST_SELECT;
 
 /** Main sitemap — slug + stable lastmod only. */
 export const GENERATED_SELECT_SITEMAP =
@@ -74,9 +99,32 @@ export function extractGeneratedSlugSuffix(slug: string): string | null {
   return match?.[1] ?? null;
 }
 
-function mapGeneratedRow(
+/** Rebuild a slim `translations` object from `tr__<lang>__<field>` projections. */
+function collapseTranslationProjection(
   row: Record<string, unknown>
+): Record<string, unknown> {
+  let found = false;
+  const out: Record<string, unknown> = {};
+  const translations: Record<string, Record<string, string>> = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (!key.startsWith(TR_PREFIX)) {
+      out[key] = value;
+      continue;
+    }
+    found = true;
+    if (typeof value !== "string" || !value) continue;
+    const [lang, field] = key.slice(TR_PREFIX.length).split("__");
+    if (!lang || !field) continue;
+    (translations[lang] ??= {})[field] = value;
+  }
+  if (found && !("translations" in out)) out.translations = translations;
+  return out;
+}
+
+function mapGeneratedRow(
+  rawRow: Record<string, unknown>
 ): GeneratedArticleRow {
+  const row = collapseTranslationProjection(rawRow);
   return {
     ...row,
     editorial_metadata:
