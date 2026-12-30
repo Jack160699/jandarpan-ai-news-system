@@ -20,7 +20,8 @@ function formatRightsLabel(rights?: EditorialMediaRightsStatus | null): string |
     case "official_embed":
       return "आधिकारिक एम्बेड";
     case "licensed":
-      return "लाइसेंस्ड";
+      // "licensed" is the pipeline default for publisher feed images, not proof of a licence.
+      return "साभार: मूल स्रोत";
     default:
       return null;
   }

@@ -5,9 +5,7 @@ import Link from "next/link";
 import { useLanguage } from "@/providers/LanguageProvider";
 import { useReaderAccount } from "@/providers/ReaderAccountProvider";
 import { useReaderPreferences } from "@/providers/ReaderPreferencesProvider";
-import { isSupabaseConfigured } from "@/lib/supabase/env";
-import type { GeneratedHomepageFeed } from "@/lib/homepage/types";
-import { ReaderLivePage } from "@/features/reader-ds/live/ReaderLivePage";
+import { sanitizeReaderReturnUrl } from "@/lib/auth/reader-return-url";
 import "@/features/reader-ds/styles/auth-gate.css";
 
 const CONSENT_VERSION = "2026-09-v1";
@@ -99,22 +97,36 @@ function MoonIcon() {
 }
 
 type SignInPageProps = {
-  feed?: GeneratedHomepageFeed | null;
+  /** Safe error code from /auth/callback (?authError=...). */
+  authError?: string | null;
 };
 
-export function SignInPage({ feed }: SignInPageProps) {
+function authErrorText(code: string | null | undefined, isHindi: boolean): string | null {
+  if (!code) return null;
+  if (code === "denied") {
+    return isHindi ? "Google साइन इन रद्द हो गया। फिर कोशिश करें।" : "Google sign-in was cancelled. Please try again.";
+  }
+  if (code === "expired") {
+    return isHindi ? "सेशन समाप्त हो गया। दोबारा साइन इन करें।" : "Your session expired. Please sign in again.";
+  }
+  return isHindi ? "साइन इन पूरा नहीं हुआ। फिर कोशिश करें।" : "Sign-in did not complete. Please try again.";
+}
+
+/** Same-origin path from ?next=, so sign-in can never send a reader to another site. */
+function readSafeNext(): string {
+  if (typeof window === "undefined") return "/";
+  return sanitizeReaderReturnUrl(new URLSearchParams(window.location.search).get("next"), "/");
+}
+
+export function SignInPage({ authError }: SignInPageProps) {
   const { language, setLanguage } = useLanguage();
   const { prefs, toggleTheme } = useReaderPreferences();
   const { signInWithGoogle, isLoggedIn } = useReaderAccount();
-  const configured = isSupabaseConfigured();
 
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [consentChecked, setConsentChecked] = useState(false);
   const [showConsentWarning, setShowConsentWarning] = useState(false);
-  
-  // 5-Second Visual Product Preview state
-  const [previewRemaining, setPreviewRemaining] = useState(5);
-  const [previewPhase, setPreviewPhase] = useState<"preview" | "modal">("preview");
   const [policyModal, setPolicyModal] = useState<"terms" | "privacy" | null>(null);
 
   const isHindi = language === "hi";
@@ -122,29 +134,9 @@ export function SignInPage({ feed }: SignInPageProps) {
   // Redirect if session is already active
   useEffect(() => {
     if (isLoggedIn && typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const next = params.get("next") || "/";
-      window.location.href = next;
+      window.location.href = readSafeNext();
     }
   }, [isLoggedIn]);
-
-  // Phase 1: 5-Second Visual Product Preview Countdown
-  useEffect(() => {
-    if (previewPhase === "modal") return;
-
-    const timer = setInterval(() => {
-      setPreviewRemaining((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          setPreviewPhase("modal");
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [previewPhase]);
 
   // Consent checkbox toggle
   const handleConsentChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -155,12 +147,6 @@ export function SignInPage({ feed }: SignInPageProps) {
     }
   };
 
-  // Skip preview directly into modal
-  const handleSkipPreview = () => {
-    setPreviewRemaining(0);
-    setPreviewPhase("modal");
-  };
-
   // Google Sign-In click
   const onGoogle = async () => {
     if (!consentChecked) {
@@ -168,118 +154,62 @@ export function SignInPage({ feed }: SignInPageProps) {
       return;
     }
     setBusy(true);
+    setFailed(false);
 
     try {
       if (typeof window !== "undefined") {
         localStorage.setItem("jd_consent_version", CONSENT_VERSION);
         localStorage.setItem("jd_consent_timestamp", new Date().toISOString());
       }
-      const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-      const next = params?.get("next");
-      await signInWithGoogle(next || "/");
+      await signInWithGoogle(readSafeNext());
     } catch {
+      setFailed(true);
       setBusy(false);
     }
   };
 
+  const errorText = authErrorText(failed ? "failed" : authError, isHindi);
+
   return (
     <div className="jd-auth-gate-container">
-      {/* ─── 1. AUTHENTIC JAN DARPAN PRODUCTION EXPERIENCE BACKDROP ─── */}
-      {/* Reuses actual production components: ReaderLivePage (Masthead, TV Studio, Queue, Engagement Row) */}
-      {/* Moderately blurred (3.2px), visually authentic, zero content leakage, non-interactive */}
-      <div
-        className={`jd-auth-gate-backdrop ${
-          previewPhase === "preview"
-            ? "jd-auth-gate-backdrop--preview"
-            : "jd-auth-gate-backdrop--modal"
-        }`}
-        aria-hidden="true"
-        tabIndex={-1}
-      >
-        {feed ? <ReaderLivePage feed={feed} /> : null}
-      </div>
-
-      {/* ─── 2. OVERLAY & 5-SECOND PREVIEW / AUTHENTICATION MODAL ────── */}
-      <div
-        className={`jd-auth-scrim ${
-          previewPhase === "preview" ? "jd-auth-scrim--preview" : "jd-auth-scrim--modal"
-        }`}
-      >
-        {/* Top Status Banner (0-5s Countdown & Locked Status) */}
-        <div
-          className={`jd-auth-status-banner ${
-            previewPhase === "preview"
-              ? "jd-auth-status-banner--preview"
-              : "jd-auth-status-banner--locked"
-          }`}
-        >
+      <div className="jd-auth-scrim jd-auth-scrim--modal">
+        <div className="jd-auth-status-banner jd-auth-status-banner--locked">
           <div className="jd-auth-banner-left">
-            <span className="jd-auth-banner-dot" />
             <span className="jd-auth-banner-text">
-              {previewPhase === "preview"
-                ? isHindi
-                  ? "जन दर्पण लाइव न्यूज़रूम पूर्वावलोकन"
-                  : "Jan Darpan Live Newsroom Preview"
-                : isHindi
-                ? "लाइव न्यूज़रूम सुरक्षा गेट • पूर्ण अनुभव अनलॉक करें"
-                : "Live Newsroom Secure Gate • Unlock Full Access"}
+              {isHindi ? "जन दर्पण खाता" : "Jan Darpan account"}
             </span>
           </div>
-
           <div className="jd-auth-banner-right">
-            {previewPhase === "preview" ? (
-              <>
-                <span className="jd-auth-banner-timer-badge">
-                  {previewRemaining}s
-                </span>
+            <div className="jd-auth-banner-controls">
+              <div className="jd-auth-banner-lang-switch">
                 <button
                   type="button"
-                  onClick={handleSkipPreview}
-                  className="jd-auth-skip-btn"
+                  onClick={() => setLanguage("hi")}
+                  className={`jd-auth-banner-lang-btn ${isHindi ? "jd-auth-banner-lang-btn--active" : ""}`}
                 >
-                  {isHindi ? "साइन इन ➔" : "Sign In ➔"}
+                  हिंदी
                 </button>
-              </>
-            ) : (
-              <div className="jd-auth-banner-controls">
-                <div className="jd-auth-banner-lang-switch">
-                  <button
-                    type="button"
-                    onClick={() => setLanguage("hi")}
-                    className={`jd-auth-banner-lang-btn ${isHindi ? "jd-auth-banner-lang-btn--active" : ""}`}
-                  >
-                    हिंदी
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLanguage("en")}
-                    className={`jd-auth-banner-lang-btn ${!isHindi ? "jd-auth-banner-lang-btn--active" : ""}`}
-                  >
-                    EN
-                  </button>
-                </div>
                 <button
                   type="button"
-                  onClick={toggleTheme}
-                  className="jd-auth-banner-theme-btn"
-                  aria-label={prefs.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+                  onClick={() => setLanguage("en")}
+                  className={`jd-auth-banner-lang-btn ${!isHindi ? "jd-auth-banner-lang-btn--active" : ""}`}
                 >
-                  {prefs.theme === "dark" ? <SunIcon /> : <MoonIcon />}
+                  EN
                 </button>
               </div>
-            )}
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="jd-auth-banner-theme-btn"
+                aria-label={prefs.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              >
+                {prefs.theme === "dark" ? <SunIcon /> : <MoonIcon />}
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* ─── 4. CENTERED PREMIUM AUTHENTICATION MODAL ─────────────── */}
-        {/* Hidden during 0-5s preview; smoothly animates into center after preview */}
-        <div
-          className={`jd-auth-modal-wrapper ${
-            previewPhase === "preview"
-              ? "jd-auth-modal-wrapper--hidden"
-              : "jd-auth-modal-wrapper--visible"
-          }`}
-        >
+        <div className="jd-auth-modal-wrapper jd-auth-modal-wrapper--visible">
           <div
             className="jd-auth-modal-card"
             role="dialog"
@@ -328,8 +258,8 @@ export function SignInPage({ feed }: SignInPageProps) {
 
             <p className="jd-auth-subtitle">
               {isHindi
-                ? "लाइव खबरें देखने के लिए Google से एक टैप में प्रवेश करें।"
-                : "Sign in with Google to enter the live news experience."}
+                ? "Google से मुफ़्त खाता बनाएँ: खबरें सहेजें, टिप्पणी करें और अपना ज़िला चुनें।"
+                : "Create a free account with Google to save stories, comment and set your district."}
             </p>
 
             {/* Value Highlights (4 Clean SVG Pills — Strictly Zero Emojis) */}
@@ -352,7 +282,7 @@ export function SignInPage({ feed }: SignInPageProps) {
                 <span className="jd-auth-fomo-icon">
                   <VerifiedShieldIcon />
                 </span>
-                <span>{isHindi ? "100% सत्यापित रिपोर्टिंग" : "100% Verified News"}</span>
+                <span>{isHindi ? "मुफ़्त खाता" : "Free account"}</span>
               </div>
 
               <div className="jd-auth-fomo-pill">
@@ -441,11 +371,21 @@ export function SignInPage({ feed }: SignInPageProps) {
               </p>
             </div>
 
+            {showConsentWarning && !consentChecked ? (
+              <p id="jd-consent-warning" role="alert" className="jd-auth-inline-alert">
+                {isHindi ? "आगे बढ़ने के लिए ऊपर सहमति पर टिक करें।" : "Tick the box above to continue."}
+              </p>
+            ) : null}
+            {errorText ? (
+              <p role="alert" className="jd-auth-inline-alert">{errorText}</p>
+            ) : null}
+
             {/* Google Sign-In Button */}
             <button
               type="button"
               onClick={onGoogle}
-              disabled={!consentChecked || busy}
+              disabled={busy}
+              aria-describedby={showConsentWarning ? "jd-consent-warning" : undefined}
               className="jd-auth-google-btn"
               id="jd-google-signin-btn"
             >
@@ -460,6 +400,10 @@ export function SignInPage({ feed }: SignInPageProps) {
                   : "Continue with Google"}
               </span>
             </button>
+
+            <Link href="/home" className="jd-auth-guest-link">
+              {isHindi ? "बिना लॉगिन खबरें पढ़ें" : "Read without signing in"}
+            </Link>
           </div>
         </div>
       </div>

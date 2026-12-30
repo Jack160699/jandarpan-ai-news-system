@@ -386,7 +386,7 @@ function classifyEventArticleType(
 function computeReadingTime(body: string, language: SupportedEditorialLanguage): string {
   const words = body.split(/\s+/).filter(Boolean).length;
   const minutes = Math.max(1, Math.round(words / 200));
-  return language === "hi" ? `${minutes} à¤®à¤¿à¤¨à¤Ÿ` : `${minutes} min read`;
+  return language === "hi" ? `${minutes} मिनट` : `${minutes} min read`;
 }
 
 function assembleArticleBody(

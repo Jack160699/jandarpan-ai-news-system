@@ -177,16 +177,17 @@ export function ReaderAccountProvider({ children }: { children: ReactNode }) {
   const [profileSyncDoneFor, setProfileSyncDoneFor] = useState<string | null>(null);
 
   const e2eUser = useMemo(() => {
-    if (typeof window === "undefined") return null;
+    // Local Playwright only: production must never treat a hand-set cookie as a signed-in reader.
+    if (process.env.NODE_ENV === "production" || typeof window === "undefined") return null;
     try {
       const hasE2e = document.cookie.includes("nr-e2e-user");
       if (hasE2e) {
         return {
           id: "e2e_verified_reader_99",
-          email: "shriyanshchandrakar@gmail.com",
+          email: "e2e-reader@example.com",
           user_metadata: {
-            full_name: "Shriyansh Chandrakar",
-            name: "Shriyansh Chandrakar",
+            full_name: "E2E Reader",
+            name: "E2E Reader",
           },
         } as unknown as User;
       }

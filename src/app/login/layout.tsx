@@ -5,7 +5,7 @@ import { buildUtilityPageMetadata } from "@/lib/seo/metadata";
 export const metadata: Metadata = buildUtilityPageMetadata({
   title: `Reader Account · ${BRAND.nameEn}`,
   description:
-    "जनदर्पण में साइन इन करें — Google, ईमेल लिंक, या मेहमान के रूप में जारी रखें।",
+    "जनदर्पण में साइन इन करें — Google से मुफ़्त खाता, या बिना लॉगिन पढ़ें।",
   path: "/login",
 });
 

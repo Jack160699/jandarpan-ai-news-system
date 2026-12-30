@@ -129,7 +129,7 @@ export function AiSummary({ children }: { children: ReactNode }) {
           <span aria-hidden="true">✦ </span>संक्षेप में
         </span>
         <span className="jd-ui jd-type-caption" style={{ color: "var(--jd-ink-3)" }}>
-          · AI-सहायता, संपादक-सत्यापित
+          · AI-सहायता से तैयार
         </span>
       </div>
       <p className="jd-ui jd-type-summary" style={{ margin: 0, color: "var(--jd-ink-2)" }}>

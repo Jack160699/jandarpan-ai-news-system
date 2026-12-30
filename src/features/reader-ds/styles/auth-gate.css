@@ -661,3 +661,34 @@
     margin-bottom: 12px;
   }
 }
+
+/* Inline sign-in feedback + guest path */
+.jd-auth-inline-alert {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fdecee;
+  color: #8f0c20;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.dark .jd-auth-inline-alert {
+  background: #3a1219;
+  color: #ffc9d0;
+}
+.jd-auth-guest-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin-top: 8px;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.dark .jd-auth-guest-link {
+  color: #cbd5e1;
+}
